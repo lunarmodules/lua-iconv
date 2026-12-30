@@ -55,9 +55,6 @@
 #endif
 
 
-#define BOXPTR(L, p)   (*(void**)(lua_newuserdata(L, sizeof(void*))) = (p))
-#define UNBOXPTR(L, i) (*(void**)(lua_touserdata(L, i)))
-
 /* Set a integer constant. Assumes a table in the top of the stack */
 #define TBL_SET_INT_CONST(L, c) {   \
     lua_pushliteral(L, #c);         \
@@ -75,7 +72,7 @@
 
 static void push_iconv_t(lua_State *L, iconv_t cd)
 {
-    BOXPTR(L, cd);
+    *(iconv_t *)lua_newuserdata(L, sizeof(iconv_t)) = cd;
     luaL_getmetatable(L, ICONV_TYPENAME);
     lua_setmetatable(L, -2);
 }
@@ -83,13 +80,7 @@ static void push_iconv_t(lua_State *L, iconv_t cd)
 
 static iconv_t get_iconv_t(lua_State *L, int i)
 {
-    if (luaL_checkudata(L, i, ICONV_TYPENAME) != NULL) {
-        iconv_t cd = UNBOXPTR(L, i);
-        return cd;  /* May be NULL. This must be checked by the caller. */
-    }
-    luaL_argerror(L, i, lua_pushfstring(L, ICONV_TYPENAME " expected, got %s",
-        luaL_typename(L, i)));
-    return NULL;
+    return *(iconv_t *)luaL_checkudata(L, i, ICONV_TYPENAME);
 }
 
 
@@ -130,7 +121,7 @@ static int Liconv(lua_State *L)
     size_t ret = -1;
     luaL_Buffer b;
 
-    if (cd == NULL) {
+    if (cd == (iconv_t)-1) {
         lua_pushstring(L, "");
         lua_pushnumber(L, ERROR_FINALIZED);
         return 2;
@@ -211,11 +202,11 @@ static int Liconvlist(lua_State *L)
 static int Liconv_close(lua_State *L)
 {
     iconv_t cd = get_iconv_t(L, 1);
-    if (cd != NULL && iconv_close(cd) == 0) {
-        /* Mark the pointer as freed, preventing interpreter crashes
+    if (cd != (iconv_t)-1 && iconv_close(cd) == 0) {
+        /* Mark the descriptor as closed, preventing interpreter crashes
            if the user forces __gc to be called twice. */
-        void **ptr = lua_touserdata(L, 1);
-        *ptr = NULL;
+        iconv_t *ptr = lua_touserdata(L, 1);
+        *ptr = (iconv_t)-1;
         lua_pushboolean(L, 1);  /* ok */
     }
     else
